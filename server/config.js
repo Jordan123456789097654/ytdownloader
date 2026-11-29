@@ -20,7 +20,7 @@ module.exports = {
   // Accounts. The admin account is created on first start from ADMIN_PASSWORD (APP_PASSWORD also works).
   ADMIN_USERNAME: env.ADMIN_USERNAME || 'admin',
   ADMIN_PASSWORD: env.ADMIN_PASSWORD || env.APP_PASSWORD || '',
-  ALLOW_SIGNUP: env.ALLOW_SIGNUP === '1',   // local dev defaults to allowing the first account to be created
+  ALLOW_SIGNUP: env.ALLOW_SIGNUP !== '0',   // on by default; set ALLOW_SIGNUP=0 to close sign-up
   SESSION_DAYS: 30,
   COOKIE_SECURE: env.COOKIE_SECURE ? env.COOKIE_SECURE === '1' : !IS_LOCAL,
   TRUST_PROXY: env.TRUST_PROXY ? env.TRUST_PROXY === '1' : !IS_LOCAL,
