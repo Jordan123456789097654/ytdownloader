@@ -1,0 +1,506 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>YT Downloader</title>
+  <style>
+    :root {
+      --bg: #0f1115;
+      --panel: #181b22;
+      --panel-2: #12151b;
+      --line: #262b36;
+      --text: #e8eaf0;
+      --muted: #8b93a7;
+      --accent: #ff3b3b;
+      --accent-2: #ff6b6b;
+      --ok: #7ee787;
+      --warn: #e3b341;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 40px 16px 60px;
+    }
+    h1 { margin: 0 0 6px; font-size: 32px; letter-spacing: -0.5px; }
+    h1 span { color: var(--accent); }
+    .sub { color: var(--muted); margin: 0 0 26px; }
+    .stack { width: 100%; max-width: 780px; display: flex; flex-direction: column; gap: 18px; }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 22px;
+    }
+    .card h3 { margin: 0 0 14px; font-size: 15px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.6px; }
+    .row { display: flex; gap: 10px; align-items: stretch; }
+    .field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+    .field label, .toggle { font-size: 13px; color: var(--muted); }
+    input[type="text"], input[type="search"], select {
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 12px 14px;
+      font-size: 15px;
+      outline: none;
+      min-width: 0;
+    }
+    input[type="text"]:focus, select:focus { border-color: var(--accent); }
+    input.url { flex: 1; font-size: 16px; padding: 14px 16px; }
+    select { cursor: pointer; }
+    button, .btn {
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      border-radius: 10px;
+      padding: 0 18px;
+      font-size: 15px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      text-decoration: none;
+      min-height: 40px;
+    }
+    button:hover:not(:disabled), .btn:hover { background: var(--accent-2); }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn.ghost, button.ghost {
+      background: transparent;
+      border: 1px solid var(--line);
+      color: var(--muted);
+    }
+    .btn.ghost:hover, button.ghost:hover:not(:disabled) { background: rgba(255,255,255,0.04); color: var(--text); background: rgba(255,255,255,0.04); }
+    .btn.small, button.small { min-height: 30px; padding: 0 12px; font-size: 13px; }
+    .toggle { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+    .toggle[hidden] { display: none; }
+    .tabs { display: flex; gap: 8px; margin-bottom: 16px; }
+    .tab {
+      background: transparent;
+      color: var(--muted);
+      border: 1px solid var(--line);
+      min-height: 34px;
+      padding: 0 16px;
+      border-radius: 999px;
+      font-size: 14px;
+      font-weight: 500;
+    }
+    .tab.active { color: #fff; border-color: var(--accent); background: rgba(255, 59, 59, 0.12); }
+    .tab:hover:not(.active) { background: rgba(255,255,255,0.04); }
+    .video-info { display: flex; gap: 16px; }
+    .video-info img {
+      width: 200px; height: 112px; object-fit: cover;
+      border-radius: 10px; background: #000; flex-shrink: 0;
+    }
+    .meta { min-width: 0; }
+    .meta h2 { font-size: 18px; margin: 0 0 6px; overflow-wrap: anywhere; }
+    .meta p { margin: 0; color: var(--muted); font-size: 14px; }
+    .options { display: flex; gap: 12px; margin-top: 18px; flex-wrap: wrap; align-items: flex-end; }
+    .options .quality { flex: 1; min-width: 180px; }
+    .options .quality select { width: 100%; }
+    .options .trim { display: flex; gap: 10px; }
+    .options .trim input { width: 110px; }
+    .options .add { margin-left: auto; }
+    .hint { font-size: 12px; color: var(--muted); margin-top: 10px; }
+    .status { margin-top: 14px; min-height: 20px; font-size: 14px; color: var(--muted); }
+    .status.error { color: #ff8080; }
+    .status.ok { color: var(--ok); }
+
+    /* playlist */
+    .plist-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
+    .plist-head .actions { display: flex; gap: 8px; }
+    .plist { max-height: 360px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; }
+    .pitem {
+      display: grid; grid-template-columns: 22px 1fr auto; align-items: center; gap: 12px;
+      padding: 10px 14px; border-bottom: 1px solid var(--line); cursor: pointer; font-size: 14px;
+    }
+    .pitem:last-child { border-bottom: none; }
+    .pitem:hover { background: rgba(255,255,255,0.03); }
+    .pitem input { accent-color: var(--accent); width: 16px; height: 16px; margin: 0; }
+    .pitem .ptitle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .pitem .pdur { color: var(--muted); font-variant-numeric: tabular-nums; }
+    .plist-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 14px; gap: 12px; flex-wrap: wrap; }
+
+    /* queue */
+    .queue-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; gap: 12px; }
+    .queue-head h3 { margin: 0; }
+    .queue-empty { color: var(--muted); font-size: 14px; }
+    .jobs { display: flex; flex-direction: column; gap: 10px; }
+    .job { background: var(--panel-2); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
+    .jtop { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+    .jtitle { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; min-width: 0; }
+    .jmeta { font-size: 12px; color: var(--muted); margin-top: 4px; }
+    .jstate { font-size: 12px; font-weight: 600; white-space: nowrap; }
+    .s-queued { color: var(--muted); }
+    .s-downloading { color: var(--warn); }
+    .s-done { color: var(--ok); }
+    .s-error { color: #ff8080; }
+    .s-cancelled { color: var(--muted); }
+    .bar { height: 8px; background: #22262f; border-radius: 999px; overflow: hidden; margin: 12px 0 10px; }
+    .bar > div { height: 100%; background: linear-gradient(90deg, var(--accent), var(--accent-2)); transition: width 0.3s ease; width: 0; }
+    .bar.indeterminate > div { width: 35% !important; animation: slide 1.1s ease-in-out infinite; }
+    @keyframes slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(300%); } }
+    .jfoot { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); flex-wrap: wrap; }
+    .jactions { display: flex; gap: 8px; }
+    .jerror { color: #ff8080; font-size: 13px; margin-top: 8px; overflow-wrap: anywhere; }
+    .note { font-size: 12px; color: var(--muted); margin-top: 14px; }
+
+    @media (max-width: 600px) {
+      .row { flex-direction: column; }
+      .video-info { flex-direction: column; }
+      .video-info img { width: 100%; height: auto; aspect-ratio: 16 / 9; }
+      .options .add { margin-left: 0; width: 100%; }
+      .options .trim input { width: 100%; }
+      .options .trim { width: 100%; }
+      .options .trim .field { flex: 1; }
+    }
+  </style>
+</head>
+<body>
+  <h1>YT <span>Downloader</span></h1>
+  <p class="sub">Paste a YouTube link, choose quality, and add it to the queue.</p>
+
+  <div class="stack">
+    <!-- Step 1: link -->
+    <section class="card">
+      <form id="form" autocomplete="off">
+        <div class="row">
+          <input id="url" class="url" type="text" placeholder="https://www.youtube.com/watch?v=..." required />
+          <button id="analyze" type="submit">Analyze</button>
+        </div>
+        <label id="playlist-toggle" class="toggle" hidden>
+          <input id="want-playlist" type="checkbox" />
+          Load the whole playlist (pick the videos you want)
+        </label>
+      </form>
+      <div id="analyze-status" class="status"></div>
+    </section>
+
+    <!-- Step 2a: single video -->
+    <section id="single" class="card" hidden>
+      <div class="tabs">
+        <button class="tab active" data-kind="video" type="button">Video (MP4)</button>
+        <button class="tab" data-kind="audio" type="button">Audio (MP3)</button>
+      </div>
+
+      <div class="video-info">
+        <img id="thumb" alt="" />
+        <div class="meta">
+          <h2 id="title"></h2>
+          <p id="uploader"></p>
+          <p id="duration"></p>
+        </div>
+      </div>
+
+      <div class="options">
+        <div class="field quality">
+          <label for="quality-single">Quality</label>
+          <select id="quality-single"></select>
+        </div>
+        <div class="field trim">
+          <div class="field">
+            <label for="clip-start">Clip start</label>
+            <input id="clip-start" type="text" placeholder="0:00" />
+          </div>
+          <div class="field">
+            <label for="clip-end">Clip end</label>
+            <input id="clip-end" type="text" placeholder="end" />
+          </div>
+        </div>
+        <button id="add-single" class="add" type="button">Add to queue</button>
+      </div>
+      <p class="hint">Clip times are optional: e.g. 1:30 to 2:45. Leave blank for the full video.</p>
+    </section>
+
+    <!-- Step 2b: playlist -->
+    <section id="playlist" class="card" hidden>
+      <div class="tabs">
+        <button class="tab active" data-kind="video" type="button">Video (MP4)</button>
+        <button class="tab" data-kind="audio" type="button">Audio (MP3)</button>
+      </div>
+
+      <div class="plist-head">
+        <div>
+          <h2 id="plist-title" style="margin:0 0 4px;font-size:18px;"></h2>
+          <p id="plist-count" style="margin:0;color:var(--muted);font-size:14px;"></p>
+        </div>
+        <div class="actions">
+          <button id="select-all" class="ghost small" type="button">Select all</button>
+          <button id="select-none" class="ghost small" type="button">Select none</button>
+        </div>
+      </div>
+
+      <div id="plist" class="plist"></div>
+
+      <div class="plist-foot">
+        <div class="field">
+          <label for="quality-playlist">Quality</label>
+          <select id="quality-playlist"></select>
+        </div>
+        <button id="add-playlist" type="button">Add selected to queue</button>
+      </div>
+    </section>
+
+    <!-- Step 3: queue -->
+    <section class="card">
+      <div class="queue-head">
+        <h3>Queue</h3>
+        <button id="clear-done" class="ghost small" type="button">Clear finished</button>
+      </div>
+      <div id="queue-empty" class="queue-empty">Nothing in the queue yet.</div>
+      <div id="jobs" class="jobs"></div>
+      <p class="note">When a download is ready, click <strong>Save file</strong>. Your browser then saves it to its normal downloads location.</p>
+    </section>
+  </div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+    let kind = 'video';
+    let info = null;       // last /api/info result
+    let jobsState = [];    // last queue snapshot from the server
+
+    function fmtDuration(s) {
+      if (!s) return '';
+      const h = Math.floor(s / 3600);
+      const m = Math.floor((s % 3600) / 60);
+      const sec = String(Math.floor(s % 60)).padStart(2, '0');
+      return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
+    }
+    function fmtSize(bytes) {
+      if (!bytes) return '';
+      return bytes > 1073741824 ? (bytes / 1073741824).toFixed(1) + ' GB' : (bytes / 1048576).toFixed(1) + ' MB';
+    }
+    function setStatus(msg, cls = '') {
+      const el = $('analyze-status');
+      el.textContent = msg;
+      el.className = 'status ' + cls;
+    }
+
+    // ----- quality selector -----
+    function fillQuality(selectId, options, disabled) {
+      const sel = $(selectId);
+      sel.innerHTML = '';
+      sel.disabled = disabled;
+      for (const o of options) sel.add(new Option(o.text, o.value));
+    }
+    function qualityFor(list) {
+      if (kind === 'audio') {
+        return [{ text: 'MP3 (best available)', value: 'audio' }];
+      }
+      return list.map((q) => ({
+        text: q.label + (q.size ? `  ·  ~${fmtSize(q.size)}` : ''),
+        value: q.height,
+      }));
+    }
+    function refreshQuality() {
+      if (!info) return;
+      if (info.type === 'video') {
+        const opts = qualityFor(info.qualities.length ? info.qualities : [{ label: '720p', height: 720 }]);
+        fillQuality('quality-single', opts, kind === 'audio');
+        $('quality-single').value = opts[0].value;
+        $('clip-start').disabled = false;
+        $('clip-end').disabled = false;
+      } else {
+        // Playlists don't give per-video formats, so offer resolution caps.
+        const caps = [2160, 1440, 1080, 720, 480, 360].map((h) => ({ label: `up to ${h}p`, height: h }));
+        const opts = kind === 'audio'
+          ? [{ text: 'MP3 (best available)', value: 'audio' }]
+          : caps.map((c) => ({ text: c.label, value: c.height }));
+        fillQuality('quality-playlist', opts, kind === 'audio');
+        $('quality-playlist').value = opts[opts.length > 3 ? 2 : 0].value;
+      }
+    }
+
+    // ----- analyze -----
+    $('url').addEventListener('input', () => {
+      const v = $('url').value;
+      const hasList = /[?&]list=/.test(v);
+      const hasVideo = /[?&]v=/.test(v) || /youtu\.be\//.test(v);
+      $('playlist-toggle').hidden = !hasList;
+      $('want-playlist').checked = hasList && !hasVideo;
+    });
+
+    $('form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const url = $('url').value.trim();
+      const playlist = $('want-playlist').checked ? '1' : '0';
+      $('analyze').disabled = true;
+      $('single').hidden = true;
+      $('playlist').hidden = true;
+      setStatus(playlist === '1' ? 'Loading playlist… (this can take a moment)' : 'Fetching video info…');
+      try {
+        const res = await fetch(`/api/info?url=${encodeURIComponent(url)}&playlist=${playlist}`);
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Could not read this link.');
+        info = data;
+        setStatus('');
+        if (info.type === 'playlist') showPlaylist(); else showVideo();
+      } catch (err) {
+        setStatus(err.message, 'error');
+      } finally {
+        $('analyze').disabled = false;
+      }
+    });
+
+    function showVideo() {
+      $('thumb').src = info.thumbnail;
+      $('title').textContent = info.title;
+      $('uploader').textContent = info.uploader;
+      $('duration').textContent = fmtDuration(info.duration);
+      $('clip-start').value = '';
+      $('clip-end').value = '';
+      $('single').hidden = false;
+      refreshQuality();
+    }
+
+    function showPlaylist() {
+      $('plist-title').textContent = info.title;
+      $('plist-count').textContent = `${info.count} videos`;
+      $('plist').innerHTML = info.items.map((it, i) => `
+        <label class="pitem">
+          <input type="checkbox" data-index="${i}" checked />
+          <span class="ptitle">${esc(it.title)}</span>
+          <span class="pdur">${esc(fmtDuration(it.duration))}</span>
+        </label>`).join('') || '<div style="padding:14px;color:var(--muted)">No videos found.</div>';
+      $('playlist').hidden = false;
+      refreshQuality();
+    }
+
+    $('select-all').addEventListener('click', () => setAllChecks(true));
+    $('select-none').addEventListener('click', () => setAllChecks(false));
+    function setAllChecks(v) {
+      document.querySelectorAll('#plist input[type=checkbox]').forEach((c) => (c.checked = v));
+    }
+
+    // ----- kind tabs (both cards) -----
+    document.querySelectorAll('.tab').forEach((tab) => {
+      tab.addEventListener('click', () => {
+        kind = tab.dataset.kind;
+        document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.dataset.kind === kind));
+        refreshQuality();
+      });
+    });
+
+    // ----- queue actions -----
+    async function addToQueue(items, quality, start = '', end = '') {
+      const res = await fetch('/api/jobs', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ items, kind, height: quality, start, end }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Could not add to queue.');
+      return data.jobs.length;
+    }
+
+    $('add-single').addEventListener('click', async () => {
+      try {
+        const n = await addToQueue(
+          [{ url: info.url, title: info.title }],
+          $('quality-single').value,
+          $('clip-start').value.trim(),
+          $('clip-end').value.trim(),
+        );
+        setStatus(`Added ${n} item to the queue.`, 'ok');
+      } catch (err) {
+        setStatus(err.message, 'error');
+      }
+    });
+
+    $('add-playlist').addEventListener('click', async () => {
+      const picked = [...document.querySelectorAll('#plist input[type=checkbox]:checked')]
+        .map((c) => info.items[Number(c.dataset.index)]);
+      if (!picked.length) return setStatus('Select at least one video.', 'error');
+      try {
+        const n = await addToQueue(picked.map((p) => ({ url: p.url, title: p.title })), $('quality-playlist').value);
+        setStatus(`Added ${n} videos to the queue.`, 'ok');
+      } catch (err) {
+        setStatus(err.message, 'error');
+      }
+    });
+
+    $('clear-done').addEventListener('click', async () => {
+      const finished = jobsState.filter((j) => ['done', 'error', 'cancelled'].includes(j.state));
+      await Promise.all(finished.map((j) => fetch(`/api/jobs/${j.id}`, { method: 'DELETE' })));
+    });
+
+    $('jobs').addEventListener('click', async (e) => {
+      const btn = e.target.closest('button[data-action]');
+      if (!btn) return;
+      const id = btn.dataset.id;
+      if (btn.dataset.action === 'cancel') {
+        await fetch(`/api/jobs/${id}/cancel`, { method: 'POST' });
+      } else if (btn.dataset.action === 'remove') {
+        await fetch(`/api/jobs/${id}`, { method: 'DELETE' });
+      }
+    });
+
+    // ----- live queue (server-sent events) -----
+    const STATE_LABEL = {
+      queued: 'Queued', downloading: 'Working', done: 'Done', error: 'Failed', cancelled: 'Cancelled',
+    };
+
+    function renderJob(j) {
+      const clip = j.section ? ` · clip ${esc(j.section.slice(1).replace('inf', 'end').replace('-', ' → '))}` : '';
+      const quality = j.kind === 'audio' ? 'MP3' : j.quality;
+      const working = j.state === 'downloading';
+      const indeterminate = working && j.percent === 0 && !j.speed;
+      const barWidth = j.state === 'done' ? 100 : j.percent;
+
+      let detail = '';
+      if (working) {
+        const parts = [j.phase, j.speed && j.speed !== 'Unknown speed' ? j.speed : '', j.eta && j.eta !== 'Unknown' ? `ETA ${j.eta}` : ''];
+        detail = parts.filter(Boolean).join(' · ');
+      } else if (j.state === 'queued') detail = 'Waiting for a free slot';
+      else if (j.state === 'done') detail = j.fileName ? `${esc(j.fileName)} · ${fmtSize(j.size)}` : 'Ready';
+
+      let actions = '';
+      if (j.state === 'done') {
+        actions += `<a class="btn small" href="/api/jobs/${j.id}/file" download>Save file</a>`;
+        actions += `<button class="ghost small" data-action="remove" data-id="${j.id}">Remove</button>`;
+      } else if (j.state === 'queued' || j.state === 'downloading') {
+        actions += `<button class="ghost small" data-action="cancel" data-id="${j.id}">Cancel</button>`;
+      } else {
+        actions += `<button class="ghost small" data-action="remove" data-id="${j.id}">Remove</button>`;
+      }
+
+      return `
+        <div class="job">
+          <div class="jtop">
+            <div class="jtitle" style="min-width:0">${esc(j.title)}</div>
+            <span class="jstate s-${j.state}">${STATE_LABEL[j.state] || j.state}${working ? ` · ${j.percent}%` : ''}</span>
+          </div>
+          <div class="jmeta">${esc(quality)}${clip}</div>
+          ${j.state === 'error' ? '' : `<div class="bar ${indeterminate ? 'indeterminate' : ''}"><div style="width:${barWidth}%"></div></div>`}
+          <div class="jfoot"><span>${esc(detail)}</span><span class="jactions">${actions}</span></div>
+          ${j.state === 'error' ? `<div class="jerror">${esc(j.error)}</div>` : ''}
+        </div>`;
+    }
+
+    function renderQueue() {
+      $('jobs').innerHTML = jobsState.slice().reverse().map(renderJob).join('');
+      $('queue-empty').hidden = jobsState.length > 0;
+      const anyFinished = jobsState.some((j) => ['done', 'error', 'cancelled'].includes(j.state));
+      $('clear-done').disabled = !anyFinished;
+    }
+
+    const es = new EventSource('/api/events');
+    es.onmessage = (e) => {
+      jobsState = JSON.parse(e.data);
+      renderQueue();
+    };
+    es.onerror = () => setStatus('Lost connection to the local server. Is node server.js still running?', 'error');
+  </script>
+</body>
+</html>

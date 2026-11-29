@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: youtube-downloader
+    runtime: docker
+    plan: starter
+    healthCheckPath: /healthz
+    envVars:
+      - key: APP_PASSWORD
+        sync: false          # set this in the Render dashboard; never commit it
+      - key: YTDLP_PROXY
+        sync: false          # optional: proxy URL used when YouTube blocks Render's IPs
+      - key: MAX_CONCURRENT
+        value: "2"
