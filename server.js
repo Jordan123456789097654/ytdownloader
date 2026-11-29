@@ -23,6 +23,18 @@ const JOB_TIMEOUT_MS = 30 * 60 * 1000;
 const INFO_TIMEOUT_MS = 2 * 60 * 1000;
 const MAX_ITEMS = 200;
 const MAX_BODY_BYTES = 1024 * 1024;
+const MAX_BATCH = 25;                                  // links per batch analyze
+const CLEANUP_AFTER_MS = (Number(process.env.CLEANUP_AFTER_MINUTES) || 60) * 60 * 1000;
+const MAX_QUEUE = Number(process.env.MAX_QUEUE) || 100; // waiting + running jobs
+const AUTO_UPDATE = process.env.YTDLP_AUTO_UPDATE !== '0';
+const UPDATE_EVERY_MS = (Number(process.env.YTDLP_UPDATE_HOURS) || 12) * 60 * 60 * 1000;
+// Behind a host proxy (e.g. Render) the real client IP is the last X-Forwarded-For entry.
+const TRUST_PROXY = process.env.TRUST_PROXY ? process.env.TRUST_PROXY === '1' : !IS_LOCAL;
+const LIMITS = {
+  download: { max: 30, windowMs: 10 * 60 * 1000 },   // job creations per IP
+  info: { max: 60, windowMs: 10 * 60 * 1000 },       // link lookups per IP (each batch link counts)
+  authFail: { max: 10, windowMs: 15 * 60 * 1000 },   // wrong passwords per IP
+};
 
 // Uses the yt-dlp executable if YTDLP is set, otherwise `python -m yt_dlp`.
 const YTDLP_CMD = process.env.YTDLP || process.env.PYTHON || 'python';
@@ -31,6 +43,83 @@ const YTDLP_PREFIX = process.env.YTDLP ? [] : ['-m', 'yt_dlp'];
 // Adds the proxy flag (if configured) to every yt-dlp call.
 function ytdlpArgs(args) {
   return YTDLP_PROXY ? ['--proxy', YTDLP_PROXY, ...args] : args;
+}
+
+// ---------- rate limiting ----------
+
+const hits = new Map(); // "bucket:ip" -> timestamps (ms)
+
+function recentHits(key, windowMs) {
+  const now = Date.now();
+  const arr = (hits.get(key) || []).filter((t) => now - t < windowMs);
+  hits.set(key, arr);
+  return arr;
+}
+
+// Records `n` hits in a bucket. Returns 0 if allowed, otherwise seconds to wait.
+function takeHits(bucket, ip, n = 1) {
+  const { max, windowMs } = LIMITS[bucket];
+  const arr = recentHits(`${bucket}:${ip}`, windowMs);
+  if (arr.length + n > max) return Math.max(1, Math.ceil((arr[0] + windowMs - Date.now()) / 1000));
+  const now = Date.now();
+  for (let i = 0; i < n; i++) arr.push(now);
+  return 0;
+}
+
+function clientIp(req) {
+  if (TRUST_PROXY) {
+    const last = String(req.headers['x-forwarded-for'] || '').split(',').pop().trim();
+    if (last) return last;
+  }
+  return req.socket.remoteAddress || 'unknown';
+}
+
+function tooMany(res, seconds, message = 'Too many requests. Please wait a bit and try again.') {
+  res.setHeader('Retry-After', String(seconds));
+  return sendJson(res, 429, { error: message, retryAfter: seconds });
+}
+
+// Forget IPs that have been quiet for a while so the map can't grow forever.
+setInterval(() => {
+  const now = Date.now();
+  for (const [key, arr] of hits) {
+    if (!arr.length || now - arr[arr.length - 1] > 60 * 60 * 1000) hits.delete(key);
+  }
+}, 10 * 60 * 1000).unref();
+
+// ---------- yt-dlp auto-update ----------
+
+// Upgrades yt-dlp in place. Skipped while downloads are running so files aren't swapped mid-job.
+function updateYtDlp() {
+  if (running > 0) return console.log('yt-dlp update skipped: downloads in progress.');
+  const cmd = process.env.YTDLP || YTDLP_CMD;
+  const args = process.env.YTDLP
+    ? ['-U']
+    : ['-m', 'pip', 'install', '--quiet', '--disable-pip-version-check', '-U', 'yt-dlp'];
+  const child = spawn(cmd, args, { windowsHide: true });
+  let out = '';
+  child.stdout.on('data', (d) => (out += d));
+  child.stderr.on('data', (d) => (out += d));
+  const timer = setTimeout(() => child.kill(), 3 * 60 * 1000);
+  child.on('error', (err) => { clearTimeout(timer); console.warn('yt-dlp update skipped:', err.message); });
+  child.on('close', (code) => {
+    clearTimeout(timer);
+    if (code === 0) console.log('yt-dlp update check finished.');
+    else console.warn(`yt-dlp update failed (code ${code}): ${lastLine(out)}`);
+  });
+}
+
+// Runs async work over a list with at most `limit` tasks at once.
+async function mapLimit(list, limit, fn) {
+  const out = new Array(list.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(limit, list.length) }, async () => {
+    while (next < list.length) {
+      const idx = next++;
+      out[idx] = await fn(list[idx]);
+    }
+  }));
+  return out;
 }
 
 const ALLOWED_HOSTS = new Set([
@@ -219,6 +308,8 @@ function publicJob(j) {
     fileName: j.fileName,
     size: j.size,
     createdAt: j.createdAt,
+    finishedAt: j.finishedAt || null,
+    expiresAt: j.finishedAt ? j.finishedAt + CLEANUP_AFTER_MS : null,
   };
 }
 
@@ -360,6 +451,7 @@ function startJob(job) {
     clearTimeout(killTimer);
     job.child = null;
     running--;
+    job.finishedAt = Date.now();
     fn();
     pump();
     dirty = true;
@@ -416,6 +508,7 @@ function cancelJob(job) {
   if (job.state === 'queued') {
     job.state = 'cancelled';
     job.phase = '';
+    job.finishedAt = Date.now();
     queue.splice(queue.indexOf(job.id), 1);
   } else if (job.state === 'downloading' && job.child) {
     job.cancelled = true;
@@ -449,12 +542,39 @@ function handleEvents(req, res) {
 async function handleInfo(req, res, url) {
   const target = url.searchParams.get('url') || '';
   if (!isYouTubeUrl(target)) return sendJson(res, 400, { error: 'Please paste a valid YouTube link.' });
+  const wait = takeHits('info', clientIp(req));
+  if (wait) return tooMany(res, wait);
   const playlist = url.searchParams.get('playlist') === '1';
   try {
     sendJson(res, 200, await getInfo(target, playlist));
   } catch (err) {
     sendJson(res, 422, { error: err.message });
   }
+}
+
+// Analyzes many links at once (video info only, no playlists), a few at a time.
+async function handleBatch(req, res) {
+  let body;
+  try { body = await readJson(req); }
+  catch (err) { return sendJson(res, 400, { error: err.message }); }
+
+  const urls = [...new Set((Array.isArray(body.urls) ? body.urls : []).map((u) => String(u).trim()).filter(Boolean))];
+  if (urls.length === 0) return sendJson(res, 400, { error: 'Paste at least one link.' });
+  if (urls.length > MAX_BATCH) return sendJson(res, 400, { error: `Too many links (max ${MAX_BATCH} at once).` });
+
+  const wait = takeHits('info', clientIp(req), urls.length);
+  if (wait) return tooMany(res, wait);
+
+  const results = await mapLimit(urls, 3, async (url) => {
+    if (!isYouTubeUrl(url)) return { url, ok: false, error: 'Not a valid YouTube link.' };
+    try {
+      const info = await getInfo(url, false);
+      return { url, ok: true, title: info.title, uploader: info.uploader, duration: info.duration, thumbnail: info.thumbnail, qualities: info.qualities };
+    } catch (err) {
+      return { url, ok: false, error: err.message };
+    }
+  });
+  sendJson(res, 200, { results });
 }
 
 async function handleCreate(req, res) {
@@ -468,6 +588,12 @@ async function handleCreate(req, res) {
   if (items.some((it) => !it || !isYouTubeUrl(String(it.url || '')))) {
     return sendJson(res, 400, { error: 'One of the links is not a valid YouTube link.' });
   }
+  if (queue.length + running + items.length > MAX_QUEUE) {
+    return sendJson(res, 503, { error: `The queue is full (max ${MAX_QUEUE} jobs). Try again when some finish.` });
+  }
+
+  const wait = takeHits('download', clientIp(req), items.length);
+  if (wait) return tooMany(res, wait, 'Download limit reached. Please wait before adding more.');
 
   const sec = buildSection(String(body.start || '').trim(), String(body.end || '').trim());
   if (sec.error) return sendJson(res, 400, { error: sec.error });
@@ -537,7 +663,15 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'GET' && req.url === '/healthz') return res.writeHead(200).end('ok');
 
   if (APP_PASSWORD) {
+    const ip = clientIp(req);
+    const failKey = `authFail:${ip}`;
+    if (recentHits(failKey, LIMITS.authFail.windowMs).length >= LIMITS.authFail.max) {
+      res.setHeader('Retry-After', String(Math.ceil(LIMITS.authFail.windowMs / 1000)));
+      return res.writeHead(429).end('Too many failed attempts. Try again in 15 minutes.');
+    }
     if (!isAuthorized(req)) {
+      // Only a wrong password counts as a failure; the first visit has no credentials yet.
+      if (req.headers.authorization) recentHits(failKey, LIMITS.authFail.windowMs).push(Date.now());
       res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="YouTube downloader"' });
       return res.end('Password required.');
     }
@@ -552,6 +686,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && p === '/api/info') return await handleInfo(req, res, url);
     if (req.method === 'GET' && p === '/api/events') return handleEvents(req, res);
     if (req.method === 'POST' && p === '/api/jobs') return await handleCreate(req, res);
+    if (req.method === 'POST' && p === '/api/batch') return await handleBatch(req, res);
 
     const m = p.match(/^\/api\/jobs\/([\w-]+)(\/file|\/cancel)?$/);
     if (m) {
@@ -575,7 +710,29 @@ if (!IS_LOCAL && !APP_PASSWORD) {
   process.exit(1);
 }
 
+// Deletes finished downloads (and their files) once they're older than CLEANUP_AFTER_MS.
+function expireOldJobs() {
+  const now = Date.now();
+  for (const job of [...jobs.values()]) {
+    if (job.state === 'queued' || job.state === 'downloading') continue;
+    if (now - (job.finishedAt || job.createdAt) > CLEANUP_AFTER_MS) {
+      removeDir(job);
+      jobs.delete(job.id);
+      dirty = true;
+    }
+  }
+}
+setInterval(expireOldJobs, 5 * 60 * 1000).unref();
+
+// Start from a clean temp folder: nothing from a previous run is still in the job list.
+fs.rmSync(JOBS_ROOT, { recursive: true, force: true });
 fs.mkdirSync(JOBS_ROOT, { recursive: true });
+
+if (AUTO_UPDATE) {
+  setTimeout(updateYtDlp, 10 * 1000).unref();
+  setInterval(updateYtDlp, UPDATE_EVERY_MS).unref();
+}
+
 server.listen(PORT, HOST, () => {
   console.log(`YouTube downloader running on ${HOST}:${PORT}${APP_PASSWORD ? ' (password protected)' : ''}`);
 });
