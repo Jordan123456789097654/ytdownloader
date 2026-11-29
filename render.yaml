@@ -4,10 +4,16 @@ services:
     runtime: docker
     plan: starter
     healthCheckPath: /healthz
+    disk:
+      name: ytdl-data
+      mountPath: /app/data   # accounts, sessions and history persist here
+      sizeGB: 1
     envVars:
-      - key: APP_PASSWORD
-        sync: false          # set this in the Render dashboard; never commit it
+      - key: ADMIN_USERNAME
+        value: admin
+      - key: ADMIN_PASSWORD
+        sync: false          # set in the Render dashboard; never commit it
       - key: YTDLP_PROXY
-        sync: false          # optional: proxy URL used when YouTube blocks Render's IPs
+        sync: false          # optional proxy URL for yt-dlp
       - key: MAX_CONCURRENT
         value: "2"

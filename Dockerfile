@@ -1,4 +1,4 @@
-FROM node:20-slim
+FROM node:22-slim
 
 # ffmpeg is needed for merging video/audio and MP3 conversion.
 RUN apt-get update \
@@ -12,10 +12,13 @@ ENV PYTHON=/opt/venv/bin/python
 ENV NODE_ENV=production
 
 WORKDIR /app
-COPY server.js ./
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev
+COPY server ./server
 COPY public ./public
 
-# Listen on all interfaces inside the container; APP_PASSWORD must be set at runtime.
+# Database and session data live here; mount a persistent disk at /app/data on Render.
+ENV DATA_DIR=/app/data
 ENV HOST=0.0.0.0
 EXPOSE 10000
-CMD ["node", "server.js"]
+CMD ["node", "server/index.js"]

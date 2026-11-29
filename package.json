@@ -1,0 +1,16 @@
+{
+  "name": "yt-downloader",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Web app to queue YouTube downloads with yt-dlp, with accounts and saved history.",
+  "main": "server/index.js",
+  "type": "commonjs",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node server/index.js"
+  },
+  "dependencies": {
+    "express": "^5.1.0"
+  }
+}

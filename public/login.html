@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="dark light" />
+  <title>Sign in · YT Downloader</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23ff3d4d'/%3E%3Cpath d='M25 20v24l20-12z' fill='white'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="/css/app.css" />
+</head>
+<body>
+  <main class="auth-page">
+    <section class="card auth-card">
+      <div class="brand">
+        <span class="logo"><svg viewBox="0 0 16 16"><path d="M4 2.5v11l9-5.5z"/></svg></span>
+        YT <b>Downloader</b>
+      </div>
+      <h1 id="title">Sign in</h1>
+      <p class="muted" id="subtitle">Enter your username and password.</p>
+
+      <form id="auth-form" autocomplete="on">
+        <div class="field">
+          <label for="username">Username</label>
+          <input id="username" name="username" type="text" autocomplete="username" required minlength="3" />
+        </div>
+        <div class="field">
+          <label for="password">Password</label>
+          <input id="password" name="password" type="password" autocomplete="current-password" required />
+        </div>
+        <button id="submit" type="submit">Sign in</button>
+        <div id="status" class="status" role="alert"></div>
+      </form>
+
+      <p class="switch" id="switch" hidden>
+        <span id="switch-text"></span>
+        <button id="switch-btn" type="button"></button>
+      </p>
+    </section>
+  </main>
+  <script src="/js/login.js"></script>
+</body>
+</html>
